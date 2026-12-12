@@ -1,0 +1,446 @@
+
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarDrift Suomi</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#101820;color:white;font-family:Arial}
+canvas{display:block}
+.screen{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:#091724ed}
+.panel{width:min(440px,94vw);padding:25px;text-align:center;background:#20394b;border-radius:18px}
+button,select{padding:12px;margin:7px;border:0;border-radius:8px;font-size:16px;cursor:pointer}
+button{background:#10a99d;color:white}
+select{background:#34546a;color:white}
+input{width:85%;accent-color:#11c4b5}
+.hidden{display:none!important}
+#hud{position:fixed;top:10px;left:10px;background:#000b;padding:12px;line-height:1.7;z-index:2;pointer-events:none}
+#help{position:fixed;right:10px;top:10px;background:#000b;padding:12px;z-index:2;pointer-events:none}
+#buttons{position:fixed;bottom:10px;left:10px;z-index:3}
+#pause{position:fixed;bottom:10px;right:10px;z-index:3}
+#message{position:fixed;top:40%;width:100%;text-align:center;font-size:25px;font-weight:bold;text-shadow:2px 2px 4px black;z-index:3;pointer-events:none}
+</style>
+</head>
+<body>
+
+<div id="menu" class="screen">
+ <div class="panel">
+  <h1>🏎️ CarDrift Suomi</h1>
+  <p id="subtitle">Tervetuloa ajamaan!</p>
+  <button id="play">PELAA</button><br>
+  <button id="settings">ASETUKSET</button><br>
+  <button id="cars">VALITSE AUTO</button>
+  <p>WASD = ajo · Välilyönti = driftaus</p>
+ </div>
+</div>
+
+<div id="settingsPage" class="screen hidden">
+ <div class="panel">
+  <h2 id="settingsTitle">Asetukset</h2>
+  <p id="languageText">Kieli</p>
+  <select id="language">
+   <option value="fi">Suomi</option>
+   <option value="en">English</option>
+  </select>
+  <p id="musicText">Musiikin äänenvoimakkuus</p>
+  <input id="musicVolume" type="range" min="0" max="100" value="35">
+  <p id="soundText">Pelien äänet</p>
+  <input id="soundVolume" type="range" min="0" max="100" value="65">
+  <br><button id="settingsBack">TAKAISIN</button>
+ </div>
+</div>
+
+<div id="carsPage" class="screen hidden">
+ <div class="panel">
+  <h2 id="carTitle">Valitse auto</h2>
+  <select id="carChoice">
+   <option value="blue">Sininen sportti</option>
+   <option value="red">Punainen coupe</option>
+   <option value="green">Vihreä katuauto</option>
+   <option value="black">Musta sportti</option>
+   <option value="yellow">Keltainen racing</option>
+  </select><br>
+  <button id="carsBack">TAKAISIN</button>
+ </div>
+</div>
+
+<div id="hud" class="hidden">
+ <b>CarDrift Suomi</b><br>
+ <span id="speedText">Nopeus</span>: <b id="speed">0</b> km/h<br>
+ <span id="hitsText">Kolhut</span>: <b id="hits">0</b> / 5<br>
+ <span id="statusText">Tila</span>: <b id="status">Ajetaan</b>
+</div>
+
+<div id="help" class="hidden">
+ W / ↑ = Kaasu<br>
+ S / ↓ = Jarru<br>
+ A / D = Ohjaus<br>
+ Välilyönti = Driftaus<br>
+ C = Kamera
+</div>
+
+<div id="buttons" class="hidden">
+ <button id="restart">ALOITA ALUSTA</button>
+ <button id="backMenu">VALIKKO</button>
+</div>
+<button id="pause" class="hidden">⏸</button>
+<div id="message"></div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+// KÄÄNNÖKSET
+let lang="fi";
+const words={
+ fi:{
+  play:"PELAA",settings:"ASETUKSET",cars:"VALITSE AUTO",
+  subtitle:"Tervetuloa ajamaan!",back:"TAKAISIN",
+  settingsTitle:"Asetukset",language:"Kieli",
+  music:"Musiikin äänenvoimakkuus",sound:"Pelien äänet",
+  carTitle:"Valitse auto",speed:"Nopeus",hits:"Kolhut",
+  status:"Tila",driving:"Ajetaan",drifting:"Driftaus",
+  ended:"Ajo päättynyt",restart:"ALOITA ALUSTA",
+  menu:"VALIKKO",crash:"💥 KOLHU!",
+  gameover:"AJO PÄÄTTYI! Paina R.",
+  paused:"Peli tauolla"
+ },
+ en:{
+  play:"PLAY",settings:"SETTINGS",cars:"CHOOSE CAR",
+  subtitle:"Welcome to the drive!",back:"BACK",
+  settingsTitle:"Settings",language:"Language",
+  music:"Music volume",sound:"Game sound volume",
+  carTitle:"Choose your car",speed:"Speed",hits:"Damage",
+  status:"Status",driving:"Driving",drifting:"Drifting",
+  ended:"Game over",restart:"RESTART",
+  menu:"MENU",crash:"💥 CRASH!",
+  gameover:"GAME OVER! Press R.",
+  paused:"Game paused"
+ }
+};
+function translate(){
+ const t=words[lang];
+ const ids={
+  play:"play",settings:"settings",cars:"cars",
+  subtitle:"subtitle",settingsTitle:"settingsTitle",
+  language:"languageText",music:"musicText",sound:"soundText",
+  back:"settingsBack",carTitle:"carTitle",
+  speed:"speedText",hits:"hitsText",status:"statusText",
+  restart:"restart",menu:"backMenu",carBack:"carsBack"
+ };
+ for(const [key,id] of Object.entries(ids)){
+  const el=document.getElementById(id);
+  if(el)el.textContent=t[key];
+ }
+}
+document.getElementById("language").onchange=e=>{
+ lang=e.target.value;translate();clickSound();
+};
+
+// ÄÄNIMOOTTORI
+let audio,musicGain,masterGain,engineOsc,engineGain;
+let musicTimer=null;
+function audioStart(){
+ if(audio)return;
+ audio=new AudioContext();
+ masterGain=audio.createGain();
+ masterGain.gain.value=.65;
+ masterGain.connect(audio.destination);
+
+ musicGain=audio.createGain();
+ musicGain.gain.value=.35;
+ musicGain.connect(masterGain);
+
+ engineGain=audio.createGain();
+ engineGain.gain.value=0;
+ engineGain.connect(masterGain);
+
+ engineOsc=audio.createOscillator();
+ engineOsc.type="sawtooth";
+ engineOsc.frequency.value=65;
+ engineOsc.connect(engineGain);
+ engineOsc.start();
+
+ musicStart();
+ volumeUpdate();
+}
+function tone(freq,duration,type="sine",vol=.12){
+ if(!audio)return;
+ const osc=audio.createOscillator();
+ const gain=audio.createGain();
+ osc.type=type;
+ osc.frequency.value=freq;
+ gain.gain.setValueAtTime(vol,audio.currentTime);
+ gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
+ osc.connect(gain);gain.connect(masterGain);
+ osc.start();osc.stop(audio.currentTime+duration);
+}
+function clickSound(){
+ audioStart();
+ if(audio.state==="suspended")audio.resume();
+ tone(650,.07,"square",.07);
+}
+function crashSound(){
+ tone(95,.3,"sawtooth",.23);
+ tone(60,.25,"triangle",.15);
+}
+function skidSound(){
+ tone(850+Math.random()*350,.09,"sawtooth",.045);
+}
+function musicStart(){
+ if(musicTimer)return;
+ const notes=[261,329,392,329,293,349,440,349,261,329,392,523,440,392,349,293];
+ let n=0;
+ musicTimer=setInterval(()=>{
+  if(!audio||audio.state!=="running")return;
+  const osc=audio.createOscillator();
+  const g=audio.createGain();
+  osc.type="triangle";
+  osc.frequency.value=notes[n++%notes.length];
+  g.gain.setValueAtTime(.001,audio.currentTime);
+  g.gain.linearRampToValueAtTime(.08,audio.currentTime+.04);
+  g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.35);
+  osc.connect(g);g.connect(musicGain);
+  osc.start();osc.stop(audio.currentTime+.36);
+ },390);
+}
+function volumeUpdate(){
+ if(!audio)return;
+ musicGain.gain.value=Number(document.getElementById("musicVolume").value)/100;
+ masterGain.gain.value=Number(document.getElementById("soundVolume").value)/100;
+}
+document.getElementById("musicVolume").oninput=volumeUpdate;
+document.getElementById("soundVolume").oninput=volumeUpdate;
+
+// VALIKOT
+const $=id=>document.getElementById(id);
+function hidePages(){
+ ["menu","settingsPage","carsPage"].forEach(id=>$(id).classList.add("hidden"));
+}
+function showMenu(){
+ hidePages();$("menu").classList.remove("hidden");
+ $("hud").classList.add("hidden");
+ $("help").classList.add("hidden");
+ $("buttons").classList.add("hidden");
+ $("pause").classList.add("hidden");
+ playing=false;paused=false;
+}
+$("settings").onclick=()=>{clickSound();hidePages();$("settingsPage").classList.remove("hidden")};
+$("cars").onclick=()=>{clickSound();hidePages();$("carsPage").classList.remove("hidden")};
+$("settingsBack").onclick=()=>{clickSound();showMenu()};
+$("carsBack").onclick=()=>{clickSound();showMenu()};
+$("backMenu").onclick=()=>{clickSound();showMenu()};
+
+// 3D-MAAILMA
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9bc7dc);
+scene.fog=new THREE.Fog(0x9bc7dc,75,210);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x59665b,2));
+const sun=new THREE.DirectionalLight(0xffffff,2);
+sun.position.set(-35,60,30);sun.castShadow=true;scene.add(sun);
+
+function mat(c,r=.7,m=0){return new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m})}
+function cube(w,h,d,x,y,z,m,parent=scene){
+ const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+ o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;
+}
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(250,250),mat(0x536e54));
+ground.rotation.x=-Math.PI/2;ground.position.y=-.05;scene.add(ground);
+
+const roadMat=mat(0x30363c);
+for(let i=-4;i<=4;i++){
+ let a=new THREE.Mesh(new THREE.PlaneGeometry(12,240),roadMat);
+ a.rotation.x=-Math.PI/2;a.position.set(i*28,.01,0);scene.add(a);
+ let b=new THREE.Mesh(new THREE.PlaneGeometry(240,12),roadMat);
+ b.rotation.x=-Math.PI/2;b.position.set(0,.01,i*28);scene.add(b);
+}
+for(let i=-4;i<=4;i++){
+ for(let j=-4;j<=4;j++){
+  if((i+j)%2===0)continue;
+  const h=7+Math.random()*17,x=i*28+14,z=j*28+14;
+  cube(13,h,13,x,h/2,z,mat([0x9cabb4,0xb6a58c,0x83968f][Math.floor(Math.random()*3)]));
+ }
+}
+const obstacles=[];
+for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
+ if(Math.abs(i)+Math.abs(j)<2)continue;
+ const x=i*28+8,z=j*28+8;
+ cube(1.5,1.2,1.5,x,.6,z,mat(0xe1a13d));
+ obstacles.push({x,z});
+}
+
+// AUTO
+const car=new THREE.Group();scene.add(car);
+let wheels=[];
+function buildCar(color){
+ while(car.children.length)car.remove(car.children[0]);
+ wheels=[];
+ const paint=mat(color,.25,.6);
+ cube(2.1,.62,4.2,0,.8,0,paint,car);
+ cube(1.7,.76,2.1,0,1.43,-.25,paint,car);
+ cube(1.52,.5,1.8,0,1.48,-.25,mat(0x8dbdce,.2,.3),car);
+ for(const x of [-1.12,1.12])for(const z of [-1.35,1.35]){
+  const w=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.28,24),mat(0x111111));
+  w.rotation.z=Math.PI/2;w.position.set(x,.43,z);car.add(w);wheels.push(w);
+ }
+ for(const x of [-.7,.7]){
+  cube(.35,.17,.08,x,.85,2.12,mat(0xffedb5),car);
+  cube(.35,.17,.08,x,.85,-2.12,mat(0xff2424),car);
+ }
+}
+
+// RENGASJÄLJET
+const marks=[];
+let markClock=0;
+function makeMark(x,z,rot){
+ const m=new THREE.Mesh(new THREE.PlaneGeometry(.2,1.4),
+  new THREE.MeshBasicMaterial({color:0x111111,transparent:true,opacity:.58,depthWrite:false}));
+ m.rotation.x=-Math.PI/2;m.rotation.z=rot;m.position.set(x,.025,z);
+ scene.add(m);marks.push(m);
+ if(marks.length>500){const old=marks.shift();scene.remove(old);old.geometry.dispose();old.material.dispose();}
+}
+
+// PELIN TILA
+let velocity=0,yaw=0,steering=0,lateral=0,hits=0;
+let playing=false,paused=false,gameOver=false,cameraMode=0,cooldown=0;
+const keys={};
+window.addEventListener("keydown",e=>{
+ const k=e.key.toLowerCase();keys[k]=true;
+ if(e.key===" ")e.preventDefault();
+ if(k==="c")cameraMode=1-cameraMode;
+ if(k==="r"&&playing)resetGame();
+});
+window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+function resetGame(){
+ car.position.set(0,0,0);car.rotation.set(0,0,0);
+ velocity=0;yaw=0;lateral=0;steering=0;hits=0;
+ gameOver=false;paused=false;cooldown=0;
+ $("hits").textContent="0";$("message").textContent="";
+ $("status").textContent=words[lang].driving;
+}
+function collision(){
+ if(cooldown>0)return;
+ cooldown=.8;hits++;velocity*=-.2;crashSound();
+ $("hits").textContent=hits;
+ if(hits>=5){
+  gameOver=true;velocity=0;
+  $("message").textContent=words[lang].gameover;
+  $("status").textContent=words[lang].ended;
+ }else{
+  $("message").textContent=words[lang].crash;
+  setTimeout(()=>{if(!gameOver)$("message").textContent=""},1000);
+ }
+}
+function begin(){
+ audioStart();if(audio.state==="suspended")audio.resume();
+ const colors={blue:0x168acb,red:0xc43b35,green:0x238b61,black:0x222222,yellow:0xe6b72e};
+ buildCar(colors[$("carChoice").value]);
+ volumeUpdate();hidePages();
+ ["hud","help","buttons","pause"].forEach(id=>$(id).classList.remove("hidden"));
+ playing=true;resetGame();
+}
+$("play").onclick=()=>{clickSound();begin()};
+$("restart").onclick=()=>{clickSound();resetGame()};
+$("pause").onclick=()=>{
+ clickSound();if(!playing||gameOver)return;
+ paused=!paused;$("message").textContent=paused?words[lang].paused:"";
+ $("pause").textContent=paused?"▶":"⏸";
+};
+
+// PELISILMUKKA
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.035);
+
+ if(playing&&!paused&&!gameOver){
+  cooldown=Math.max(0,cooldown-dt);
+  const forward=keys.w||keys.arrowup;
+  const back=keys.s||keys.arrowdown;
+  const left=keys.a||keys.arrowleft;
+  const right=keys.d||keys.arrowright;
+  const drifting=keys[" "]&&Math.abs(velocity)>3;
+
+  if(forward)velocity+=23*dt;
+  if(back)velocity-=18*dt;
+  velocity*=Math.pow(drifting?.987:.992,dt*60);
+  velocity=THREE.MathUtils.clamp(velocity,-12,35);
+
+  const target=(right?1:0)-(left?1:0);
+  steering=THREE.MathUtils.lerp(steering,target,dt*5);
+  yaw-=steering*(.35+Math.abs(velocity)*.018)*dt*(velocity>=0?1:-1);
+
+  const sideForce=Math.sin(yaw)*velocity*(drifting?1.5:.25);
+  lateral=THREE.MathUtils.lerp(lateral,sideForce,dt*(drifting?2.3:7));
+  car.position.x+=Math.sin(yaw)*velocity*dt+lateral*dt*.16;
+  car.position.z+=Math.cos(yaw)*velocity*dt;
+  car.rotation.y=yaw;car.position.y=0;
+
+  for(const w of wheels)w.rotation.x+=velocity*dt*1.5;
+
+  if(Math.abs(car.position.x)>108||Math.abs(car.position.z)>108){
+   car.position.x=THREE.MathUtils.clamp(car.position.x,-108,108);
+   car.position.z=THREE.MathUtils.clamp(car.position.z,-108,108);
+   collision();
+  }
+
+  for(const o of obstacles){
+   const dx=car.position.x-o.x,dz=car.position.z-o.z;
+   if(dx*dx+dz*dz<5.5){
+    car.position.x+=Math.sign(dx||1)*1.1;
+    car.position.z+=Math.sign(dz||1)*1.1;
+    collision();break;
+   }
+  }
+
+  if(drifting){
+   markClock+=dt;
+   if(markClock>.075){
+    markClock=0;
+    for(const side of [-.78,.78]){
+     makeMark(car.position.x+Math.cos(yaw)*side,
+      car.position.z-Math.sin(yaw)*side,-yaw);
+    }
+    skidSound();
+   }
+  }else markClock=0;
+
+  if(audio){
+   engineOsc.frequency.setTargetAtTime(65+Math.abs(velocity)*7,audio.currentTime,.08);
+   engineGain.gain.setTargetAtTime(forward?.10:.035,audio.currentTime,.1);
+  }
+  $("speed").textContent=Math.round(Math.abs(velocity)*3.6);
+  if(!gameOver)$("status").textContent=drifting?words[lang].drifting:words[lang].driving;
+ }
+
+ const target=new THREE.Vector3(car.position.x,0,car.position.z);
+ if(cameraMode===0){
+  const offset=new THREE.Vector3(-Math.sin(yaw)*8,5.2,-Math.cos(yaw)*8);
+  camera.position.lerp(target.clone().add(offset),.12);
+  camera.lookAt(target.x,1,target.z);
+ }else{
+  camera.position.set(car.position.x-Math.sin(yaw)*1.5,2.4,car.position.z-Math.cos(yaw)*1.5);
+  camera.lookAt(car.position.x+Math.sin(yaw)*12,1.5,car.position.z+Math.cos(yaw)*12);
+ }
+ renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+translate();
+</script>
+</body>
+</html>
